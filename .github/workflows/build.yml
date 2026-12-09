@@ -1,0 +1,58 @@
+name: Build HyperLight-TR
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: Orijinal APK adresi
+        default: https://github.com/KiminonawaResa/HyperLight/releases/download/1.2.5%28API_102%29-LiquidGlass/HyperLight_1.2.5.API-102.-LiquidGlass-Fix.apk
+      tag:
+        description: Release etiketi
+        default: v1.2.5-tr
+  push:
+    paths: ['translate.py', 'tr*.jsonl', 'arsc.py', '.github/workflows/build.yml']
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - name: Araçlar
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq zipalign apksigner
+          curl -sL -o apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar
+      - name: İndir
+        run: |
+          URL="${{ github.event.inputs.apk_url }}"
+          [ -z "$URL" ] && URL='https://github.com/KiminonawaResa/HyperLight/releases/download/1.2.5%28API_102%29-LiquidGlass/HyperLight_1.2.5.API-102.-LiquidGlass-Fix.apk'
+          curl -sL -o orig.apk "$URL"; ls -l orig.apk
+      - name: Çöz
+        run: java -jar apktool.jar d -f -o out orig.apk
+      - name: Çevir
+        run: |
+          ls out/res | grep values || true
+          unzip -o -q orig.apk resources.arsc -d orig_x
+          python3 translate.py out orig_x/resources.arsc
+      - name: Derle
+        run: java -jar apktool.jar b -o unsigned.apk out
+      - name: Anahtar
+        uses: actions/cache@v4
+        with:
+          path: hl.keystore
+          key: hl-keystore-v1
+      - name: İmzala
+        run: |
+          [ -f hl.keystore ] || keytool -genkeypair -keystore hl.keystore -storepass hyperlight -keypass hyperlight -alias hl -keyalg RSA -keysize 2048 -validity 36500 -dname "CN=HyperLight-TR"
+          zipalign -f -p 4 unsigned.apk aligned.apk
+          apksigner sign --ks hl.keystore --ks-pass pass:hyperlight --key-pass pass:hyperlight --out HyperLight-TR.apk aligned.apk
+          apksigner verify HyperLight-TR.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: HyperLight-TR, path: HyperLight-TR.apk }
+      - name: Release
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          TAG="${{ github.event.inputs.tag }}"
+          [ -z "$TAG" ] && TAG=v1.2.5-tr
+          gh release create "$TAG" HyperLight-TR.apk --title "HyperLight Türkçe $TAG" --notes "Resmi APK'nın Türkçe çevirisi." || gh release upload "$TAG" HyperLight-TR.apk --clobber
