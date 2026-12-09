@@ -22,7 +22,7 @@ jobs:
       - name: Araçlar
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq zipalign apksigner
-          curl -sL -o apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar
+          curl -sL -o apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar
       - name: İndir
         run: |
           URL="${{ github.event.inputs.apk_url }}"
@@ -36,7 +36,12 @@ jobs:
           unzip -o -q orig.apk resources.arsc -d orig_x
           python3 translate.py out orig_x/resources.arsc
       - name: Derle
-        run: java -jar apktool.jar b -o unsigned.apk out
+        run: java -jar apktool.jar b -o unsigned.apk out 2>&1 | tee build.log
+      - name: Hata Logu
+        if: failure()
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release create build-log build.log --title "Build Log" --notes "Son derleme hatası" || gh release upload build-log build.log --clobber
       - name: Anahtar
         uses: actions/cache@v4
         with:
